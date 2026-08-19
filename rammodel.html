@@ -1,0 +1,1540 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RAM Model Simulator - 3 Parallel Pumps</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        brand: {
+                            50: '#f0f9ff',
+                            100: '#e0f2fe',
+                            500: '#0284c7',
+                            600: '#0369a1',
+                            700: '#075985',
+                            900: '#0c4a6e',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
+        
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        .font-mono {
+            font-family: 'JetBrains Mono', monospace;
+        }
+        
+        /* Custom Scrollbars */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #0f172a;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #334155;
+            border-radius: 3px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #475569;
+        }
+
+        /* Pipe flow animation */
+        @keyframes pipeFlow {
+            0% { stroke-dashoffset: 20; }
+            100% { stroke-dashoffset: 0; }
+        }
+        .flowing-pipe {
+            stroke-dasharray: 6 4;
+            animation: pipeFlow 0.8s linear infinite;
+        }
+        
+        @keyframes pulseGlow {
+            0%, 100% { opacity: 0.3; }
+            50% { opacity: 0.8; }
+        }
+        .glow-effect {
+            animation: pulseGlow 2s ease-in-out infinite;
+        }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col selection:bg-sky-500 selection:text-white">
+
+    <header class="bg-slate-900 border-b border-slate-800 sticky top-0 z-50">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+            <div class="flex items-center space-x-3">
+                <div class="p-2 bg-sky-500/10 border border-sky-500/30 rounded-lg text-sky-400">
+                    <i data-lucide="activity" class="w-6 h-6"></i>
+                </div>
+                <div>
+                    <h1 class="font-bold text-lg text-slate-100 flex items-center gap-2">
+                        RAM Simulation Engine
+                        <span class="text-xs font-medium px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-500/30">3-Parallel Pump System</span>
+                    </h1>
+                    <p class="text-xs text-slate-400">Reliability, Availability & Maintainability Digital Twin</p>
+                </div>
+            </div>
+
+            <!-- Controls Header -->
+            <div class="flex items-center space-x-3">
+                <div class="bg-slate-800 p-1 rounded-lg border border-slate-700 flex space-x-1 text-xs">
+                    <button id="tab-interactive-btn" onclick="switchMainTab('interactive')" class="px-3 py-1.5 rounded-md font-medium transition-colors bg-sky-600 text-white shadow-sm flex items-center gap-1.5">
+                        <i data-lucide="play-circle" class="w-3.5 h-3.5"></i> Interactive Run
+                    </button>
+                    <button id="tab-montecarlo-btn" onclick="switchMainTab('montecarlo')" class="px-3 py-1.5 rounded-md font-medium transition-colors text-slate-400 hover:text-slate-200 flex items-center gap-1.5">
+                        <i data-lucide="bar-chart-2" class="w-3.5 h-3.5"></i> Monte Carlo (Batch)
+                    </button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content Container -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            
+            <!-- Left Panel: System Configuration Sidebar (4 cols) -->
+            <div class="lg:col-span-4 space-y-6">
+                
+                <!-- Presets Quick-Select Card -->
+                <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 shadow-xl space-y-3">
+                    <div class="flex items-center justify-between text-xs font-semibold text-slate-300">
+                        <span class="flex items-center gap-1.5 uppercase tracking-wider text-slate-400">
+                            <i data-lucide="zap" class="w-3.5 h-3.5 text-amber-400"></i> Operational Scenarios
+                        </span>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2 text-xs">
+                        <button onclick="applyPreset('baseline')" class="p-2 bg-slate-800/80 hover:bg-slate-800 border border-slate-700 rounded-lg text-left transition text-slate-200">
+                            <div class="font-semibold text-sky-400">Baseline 3x50%</div>
+                            <div class="text-[10px] text-slate-400">2 Duty + 1 Standby</div>
+                        </button>
+                        <button onclick="applyPreset('no_redundancy')" class="p-2 bg-slate-800/80 hover:bg-slate-800 border border-slate-700 rounded-lg text-left transition text-slate-200">
+                            <div class="font-semibold text-rose-400">No Standby 3x33%</div>
+                            <div class="text-[10px] text-slate-400">3 Duty, 0 Redundancy</div>
+                        </button>
+                        <button onclick="applyPreset('high_redundancy')" class="p-2 bg-slate-800/80 hover:bg-slate-800 border border-slate-700 rounded-lg text-left transition text-slate-200">
+                            <div class="font-semibold text-emerald-400">High Redundancy</div>
+                            <div class="text-[10px] text-slate-400">1 Duty + 2 Standby</div>
+                        </button>
+                        <button onclick="applyPreset('maintenance_bottleneck')" class="p-2 bg-slate-800/80 hover:bg-slate-800 border border-slate-700 rounded-lg text-left transition text-slate-200">
+                            <div class="font-semibold text-amber-400">Crew Bottleneck</div>
+                            <div class="text-[10px] text-slate-400">1 Crew, High MTTR</div>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Configuration Card -->
+                <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 shadow-xl space-y-5">
+                    <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+                        <h2 class="font-semibold text-slate-200 flex items-center gap-2">
+                            <i data-lucide="sliders" class="w-4 h-4 text-sky-400"></i>
+                            System Parameters
+                        </h2>
+                        <button onclick="resetDefaults()" class="text-xs text-slate-400 hover:text-sky-400 transition-colors flex items-center gap-1">
+                            <i data-lucide="rotate-ccw" class="w-3 h-3"></i> Reset
+                        </button>
+                    </div>
+
+                    <!-- Redundancy Configuration -->
+                    <div class="space-y-2">
+                        <label class="text-xs font-semibold uppercase tracking-wider text-slate-400">Redundancy Architecture</label>
+                        <select id="redundancy-mode" onchange="updateParametersFromUI()" class="w-full bg-slate-800 border border-slate-700 text-slate-200 rounded-lg text-sm px-3 py-2 focus:ring-2 focus:ring-sky-500 focus:outline-none">
+                            <option value="3x50">3 x 50% Capacity (2 Duty + 1 Standby)</option>
+                            <option value="3x33">3 x 33.3% Capacity (3 Duty, No Standby)</option>
+                            <option value="3x100">3 x 100% Capacity (1 Duty + 2 Standby)</option>
+                        </select>
+                        <p id="redundancy-desc" class="text-xs text-slate-400">System needs 2 running pumps for 100% plant target output.</p>
+                    </div>
+
+                    <!-- Failure Model Selection -->
+                    <div class="space-y-3 pt-2 border-t border-slate-800/80">
+                        <div class="flex items-center justify-between">
+                            <label class="text-xs font-semibold uppercase tracking-wider text-slate-400">Failure Distribution</label>
+                            <span class="text-xs text-sky-400 font-mono" id="dist-type-label">Weibull Aging</span>
+                        </div>
+                        <select id="dist-mode" onchange="updateParametersFromUI()" class="w-full bg-slate-800 border border-slate-700 text-slate-200 rounded-lg text-sm px-3 py-2 focus:ring-2 focus:ring-sky-500 focus:outline-none">
+                            <option value="weibull">Weibull Distribution (Wear-out / Aging)</option>
+                            <option value="exponential">Exponential Distribution (Constant Hazard)</option>
+                        </select>
+
+                        <!-- Reliability Sliders -->
+                        <div class="space-y-3 pt-1">
+                            <div>
+                                <div class="flex justify-between text-xs mb-1">
+                                    <span class="text-slate-300">Mean Time Between Failures (MTBF)</span>
+                                    <span id="mtbf-val" class="font-mono text-sky-400">5,000 hrs</span>
+                                </div>
+                                <input type="range" id="mtbf-input" min="1000" max="20000" step="500" value="5000" oninput="updateParametersFromUI()" class="w-full accent-sky-500 bg-slate-800 rounded-lg h-2 cursor-pointer">
+                            </div>
+
+                            <div id="weibull-shape-container">
+                                <div class="flex justify-between text-xs mb-1">
+                                    <span class="text-slate-300">Weibull Shape ($\beta$)</span>
+                                    <span id="beta-val" class="font-mono text-sky-400">1.8 (Wear-out)</span>
+                                </div>
+                                <input type="range" id="beta-input" min="0.8" max="3.5" step="0.1" value="1.8" oninput="updateParametersFromUI()" class="w-full accent-sky-500 bg-slate-800 rounded-lg h-2 cursor-pointer">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Maintainability Sliders -->
+                    <div class="space-y-3 pt-2 border-t border-slate-800/80">
+                        <label class="text-xs font-semibold uppercase tracking-wider text-slate-400">Maintainability & Logistics</label>
+                        
+                        <div>
+                            <div class="flex justify-between text-xs mb-1">
+                                <span class="text-slate-300">Mean Time To Repair (MTTR)</span>
+                                <span id="mttr-val" class="font-mono text-amber-400">24 hrs</span>
+                            </div>
+                            <input type="range" id="mttr-input" min="4" max="120" step="2" value="24" oninput="updateParametersFromUI()" class="w-full accent-amber-500 bg-slate-800 rounded-lg h-2 cursor-pointer">
+                        </div>
+
+                        <div>
+                            <div class="flex justify-between text-xs mb-1">
+                                <span class="text-slate-300">Repair Crews Available</span>
+                                <span id="crew-val" class="font-mono text-slate-200">1 Crew</span>
+                            </div>
+                            <input type="range" id="crew-input" min="1" max="3" step="1" value="1" oninput="updateParametersFromUI()" class="w-full accent-sky-500 bg-slate-800 rounded-lg h-2 cursor-pointer">
+                            <p class="text-[11px] text-slate-500 mt-0.5">If 2 pumps fail with 1 crew, 2nd pump waits in repair queue.</p>
+                        </div>
+
+                        <div>
+                            <div class="flex justify-between text-xs mb-1">
+                                <span class="text-slate-300">Preventive Maintenance (PM) Interval</span>
+                                <span id="pm-val" class="font-mono text-emerald-400">3,000 hrs</span>
+                            </div>
+                            <input type="range" id="pm-input" min="1000" max="10000" step="500" value="3000" oninput="updateParametersFromUI()" class="w-full accent-emerald-500 bg-slate-800 rounded-lg h-2 cursor-pointer">
+                        </div>
+
+                        <div>
+                            <div class="flex justify-between text-xs mb-1">
+                                <span class="text-slate-300">PM Duration</span>
+                                <span id="pm-dur-val" class="font-mono text-emerald-400">12 hrs</span>
+                            </div>
+                            <input type="range" id="pm-dur-input" min="4" max="48" step="2" value="12" oninput="updateParametersFromUI()" class="w-full accent-emerald-500 bg-slate-800 rounded-lg h-2 cursor-pointer">
+                        </div>
+                    </div>
+
+                    <!-- Economics / Simulation Horizon -->
+                    <div class="space-y-3 pt-2 border-t border-slate-800/80">
+                        <label class="text-xs font-semibold uppercase tracking-wider text-slate-400">Economics & Horizon</label>
+                        
+                        <div class="grid grid-cols-2 gap-3">
+                            <div>
+                                <label class="text-[11px] text-slate-400">Horizon (Years)</label>
+                                <input type="number" id="horizon-years" value="3" min="1" max="20" onchange="updateParametersFromUI()" class="w-full bg-slate-800 border border-slate-700 text-slate-100 rounded px-2.5 py-1.5 text-xs font-mono">
+                            </div>
+                            <div>
+                                <label class="text-[11px] text-slate-400">Unplanned Loss ($/hr)</label>
+                                <input type="number" id="downtime-cost" value="2500" min="0" step="500" onchange="updateParametersFromUI()" class="w-full bg-slate-800 border border-slate-700 text-slate-100 rounded px-2.5 py-1.5 text-xs font-mono">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+
+            <div class="lg:col-span-8 space-y-6">
+                
+                <!-- TAB 1: INTERACTIVE RUN VIEW -->
+                <div id="view-interactive" class="space-y-6">
+                    
+                    <!-- Simulation Control Bar -->
+                    <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-wrap items-center justify-between gap-4">
+                        <div class="flex items-center space-x-2">
+                            <button id="btn-play" onclick="togglePlay()" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-medium rounded-lg text-sm flex items-center gap-2 transition-all shadow-lg shadow-emerald-900/30">
+                                <i data-lucide="play" class="w-4 h-4 fill-current"></i>
+                                <span>Start Run</span>
+                            </button>
+                            <button id="btn-step" onclick="stepSimulation(24)" class="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-lg text-sm flex items-center gap-1.5 transition-all">
+                                <i data-lucide="step-forward" class="w-4 h-4"></i>
+                                <span>+24h Step</span>
+                            </button>
+                            <button onclick="resetSimulation()" class="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 rounded-lg text-sm flex items-center gap-1 transition-all" title="Reset Simulation">
+                                <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+                            </button>
+                        </div>
+
+                        <!-- Speed Controls -->
+                        <div class="flex items-center space-x-3">
+                            <span class="text-xs text-slate-400">Speed:</span>
+                            <div class="flex bg-slate-800 rounded-lg p-1 border border-slate-700 text-xs font-mono">
+                                <button onclick="setSpeed(1)" id="spd-1" class="px-2 py-1 rounded bg-sky-600 text-white">1x</button>
+                                <button onclick="setSpeed(10)" id="spd-10" class="px-2 py-1 rounded text-slate-400 hover:text-white">10x</button>
+                                <button onclick="setSpeed(50)" id="spd-50" class="px-2 py-1 rounded text-slate-400 hover:text-white">50x</button>
+                                <button onclick="setSpeed(200)" id="spd-200" class="px-2 py-1 rounded text-slate-400 hover:text-white">200x</button>
+                            </div>
+                        </div>
+
+                        <!-- Simulation Time Badge -->
+                        <div class="text-right">
+                            <div class="text-xs text-slate-400 uppercase tracking-wider font-semibold">Simulated Time</div>
+                            <div class="text-lg font-mono text-sky-400 font-bold" id="clock-display">00d 00h / 1095d</div>
+                        </div>
+                    </div>
+
+                    <!-- System Schematic Digital Twin -->
+                    <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 relative overflow-hidden shadow-xl">
+                        <div class="flex items-center justify-between mb-2">
+                            <h3 class="text-sm font-semibold text-slate-300 flex items-center gap-2">
+                                <i data-lucide="cpu" class="w-4 h-4 text-sky-400"></i>
+                                Live Pumping Station Digital Twin
+                                <span class="text-[10px] bg-slate-800 text-slate-400 px-2 py-0.5 rounded border border-slate-700 font-normal">Click a pump for diagnostic details</span>
+                            </h3>
+                            <div class="flex items-center gap-3 text-xs">
+                                <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span> Duty</span>
+                                <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-sky-400"></span> Standby</span>
+                                <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span> PM</span>
+                                <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span> Failed</span>
+                            </div>
+                        </div>
+
+                        <!-- SVG Schematic Diagram -->
+                        <div class="w-full bg-slate-950/60 rounded-xl border border-slate-800/80 p-4 relative">
+                            <svg id="schematic-svg" viewBox="0 0 800 320" class="w-full h-auto">
+                                <defs>
+                                    <linearGradient id="pipeGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                                        <stop offset="0%" stop-color="#0284c7" stop-opacity="0.8"/>
+                                        <stop offset="100%" stop-color="#0369a1" stop-opacity="0.8"/>
+                                    </linearGradient>
+                                    <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
+                                        <feGaussianBlur stdDeviation="3" result="blur" />
+                                        <feComposite in="SourceGraphic" in2="blur" operator="over" />
+                                    </filter>
+                                </defs>
+
+                                <!-- Suction Main Header -->
+                                <path d="M 40 160 L 150 160 M 150 60 L 150 260 L 220 260 M 150 60 L 220 60 M 150 160 L 220 160" stroke="#334155" stroke-width="12" fill="none" stroke-linecap="round"/>
+                                <path id="suction-flow" d="M 40 160 L 150 160 M 150 60 L 150 260 L 220 260 M 150 60 L 220 60 M 150 160 L 220 160" stroke="#0284c7" stroke-width="6" fill="none" class="flowing-pipe"/>
+
+                                <!-- Suction Label -->
+                                <text x="50" y="145" fill="#94a3b8" font-size="11" font-weight="600">SUCTION HEADER</text>
+
+                                <!-- Discharge Main Header -->
+                                <path d="M 580 60 L 650 60 M 580 160 L 650 160 M 580 260 L 650 260 M 650 60 L 650 260 M 650 160 L 760 160" stroke="#334155" stroke-width="12" fill="none" stroke-linecap="round"/>
+                                <path id="discharge-flow" d="M 580 60 L 650 60 M 580 160 L 650 160 M 580 260 L 650 260 M 650 60 L 650 260 M 650 160 L 760 160" stroke="#0284c7" stroke-width="6" fill="none" class="flowing-pipe"/>
+
+                                <text x="660" y="145" fill="#94a3b8" font-size="11" font-weight="600">DISCHARGE</text>
+
+                                <!-- PUMP 1 BRANCH (Top) -->
+                                <g id="pump-node-0" transform="translate(220, 20)" class="cursor-pointer" onclick="openPumpDiagnosticModal(0)">
+                                    <rect x="0" y="0" width="360" height="80" rx="8" fill="#0f172a" stroke="#1e293b" stroke-width="2" class="hover:stroke-sky-500 transition-colors"/>
+                                    <path d="M 0 40 L 60 40 M 300 40 L 360 40" stroke="#0284c7" stroke-width="6"/>
+                                    
+                                    <circle id="p1-circle" cx="130" cy="40" r="26" fill="#1e293b" stroke="#10b981" stroke-width="4"/>
+                                    <path d="M 120 40 L 140 25 L 140 55 Z" fill="#10b981" id="p1-impeller"/>
+                                    <text x="170" y="32" fill="#f8fafc" font-size="13" font-weight="bold">PUMP 1</text>
+                                    <text id="p1-status-text" x="170" y="52" fill="#10b981" font-size="11" font-weight="600">DUTY (RUNNING)</text>
+
+                                    <rect x="270" y="20" width="75" height="8" rx="4" fill="#334155"/>
+                                    <rect id="p1-wear-bar" x="270" y="20" width="0" height="8" rx="4" fill="#10b981"/>
+                                    <text x="270" y="42" fill="#64748b" font-size="9">Aging Wear</text>
+                                </g>
+
+                                <!-- PUMP 2 BRANCH (Middle) -->
+                                <g id="pump-node-1" transform="translate(220, 120)" class="cursor-pointer" onclick="openPumpDiagnosticModal(1)">
+                                    <rect x="0" y="0" width="360" height="80" rx="8" fill="#0f172a" stroke="#1e293b" stroke-width="2" class="hover:stroke-sky-500 transition-colors"/>
+                                    <path d="M 0 40 L 60 40 M 300 40 L 360 40" stroke="#0284c7" stroke-width="6"/>
+                                    
+                                    <circle id="p2-circle" cx="130" cy="40" r="26" fill="#1e293b" stroke="#10b981" stroke-width="4"/>
+                                    <path d="M 120 40 L 140 25 L 140 55 Z" fill="#10b981" id="p2-impeller"/>
+                                    <text x="170" y="32" fill="#f8fafc" font-size="13" font-weight="bold">PUMP 2</text>
+                                    <text id="p2-status-text" x="170" y="52" fill="#10b981" font-size="11" font-weight="600">DUTY (RUNNING)</text>
+
+                                    <rect x="270" y="20" width="75" height="8" rx="4" fill="#334155"/>
+                                    <rect id="p2-wear-bar" x="270" y="20" width="0" height="8" rx="4" fill="#10b981"/>
+                                    <text x="270" y="42" fill="#64748b" font-size="9">Aging Wear</text>
+                                </g>
+
+                                <!-- PUMP 3 BRANCH (Bottom) -->
+                                <g id="pump-node-2" transform="translate(220, 220)" class="cursor-pointer" onclick="openPumpDiagnosticModal(2)">
+                                    <rect x="0" y="0" width="360" height="80" rx="8" fill="#0f172a" stroke="#1e293b" stroke-width="2" class="hover:stroke-sky-500 transition-colors"/>
+                                    <path d="M 0 40 L 60 40 M 300 40 L 360 40" stroke="#0284c7" stroke-width="6"/>
+                                    
+                                    <circle id="p3-circle" cx="130" cy="40" r="26" fill="#1e293b" stroke="#38bdf8" stroke-width="4"/>
+                                    <path d="M 120 40 L 140 25 L 140 55 Z" fill="#38bdf8" id="p3-impeller"/>
+                                    <text x="170" y="32" fill="#f8fafc" font-size="13" font-weight="bold">PUMP 3</text>
+                                    <text id="p3-status-text" x="170" y="52" fill="#38bdf8" font-size="11" font-weight="600">STANDBY</text>
+
+                                    <rect x="270" y="20" width="75" height="8" rx="4" fill="#334155"/>
+                                    <rect id="p3-wear-bar" x="270" y="20" width="0" height="8" rx="4" fill="#38bdf8"/>
+                                    <text x="270" y="42" fill="#64748b" font-size="9">Aging Wear</text>
+                                </g>
+
+                            </svg>
+                        </div>
+                    </div>
+
+                    <!-- Key RAM Indicators (KPI Cards) -->
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                        <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+                            <div class="text-xs text-slate-400 font-medium">System Availability</div>
+                            <div id="kpi-availability" class="text-2xl font-bold text-emerald-400 font-mono mt-1">100.0%</div>
+                            <div id="kpi-avail-sub" class="text-[11px] text-slate-500 mt-1">Target: 100% capacity</div>
+                        </div>
+
+                        <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+                            <div class="text-xs text-slate-400 font-medium">Flow Capacity Output</div>
+                            <div id="kpi-capacity" class="text-2xl font-bold text-sky-400 font-mono mt-1">100.0%</div>
+                            <div id="kpi-capacity-sub" class="text-[11px] text-slate-500 mt-1">2 / 2 Duty Active</div>
+                        </div>
+
+                        <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+                            <div class="text-xs text-slate-400 font-medium">System Failures (Outages)</div>
+                            <div id="kpi-failures" class="text-2xl font-bold text-rose-400 font-mono mt-1">0</div>
+                            <div id="kpi-failures-sub" class="text-[11px] text-slate-500 mt-1">Capacity &lt; Target events</div>
+                        </div>
+
+                        <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+                            <div class="text-xs text-slate-400 font-medium">Financial Losses</div>
+                            <div id="kpi-cost" class="text-2xl font-bold text-amber-400 font-mono mt-1">$0</div>
+                            <div id="kpi-cost-sub" class="text-[11px] text-slate-500 mt-1">Unplanned Outage Cost</div>
+                        </div>
+                    </div>
+
+                    <!-- Live Timeline / Gantt Chart -->
+                    <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-3">
+                        <div class="flex items-center justify-between">
+                            <h3 class="text-sm font-semibold text-slate-300 flex items-center gap-2">
+                                <i data-lucide="line-chart" class="w-4 h-4 text-sky-400"></i>
+                                Pump Operational State Timeline (Recent 120 Days)
+                            </h3>
+                            <div class="text-xs text-slate-500">Live Time-Series Feed</div>
+                        </div>
+                        <div class="relative w-full h-32 bg-slate-950 rounded-lg p-2 border border-slate-800">
+                            <canvas id="timeline-canvas" class="w-full h-full block"></canvas>
+                        </div>
+                    </div>
+
+                    <!-- Event Log Table -->
+                    <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-3">
+                        <div class="flex items-center justify-between">
+                            <h3 class="text-sm font-semibold text-slate-300 flex items-center gap-2">
+                                <i data-lucide="list-filter" class="w-4 h-4 text-sky-400"></i>
+                                Real-time Reliability & Maintenance Event Diagnostics
+                            </h3>
+                            <div class="flex items-center space-x-3">
+                                <span class="text-xs text-slate-500 font-mono" id="log-count">0 events</span>
+                                <button onclick="exportLogsCSV()" class="text-xs text-sky-400 hover:text-sky-300 flex items-center gap-1 font-mono">
+                                    <i data-lucide="download" class="w-3.5 h-3.5"></i> Export CSV
+                                </button>
+                            </div>
+                        </div>
+                        <div class="overflow-y-auto max-h-48 rounded-lg border border-slate-800 bg-slate-950">
+                            <table class="w-full text-left text-xs font-mono">
+                                <thead class="bg-slate-900 text-slate-400 sticky top-0 border-b border-slate-800">
+                                    <tr>
+                                        <th class="p-2">Time</th>
+                                        <th class="p-2">Asset</th>
+                                        <th class="p-2">Event Type</th>
+                                        <th class="p-2">Details</th>
+                                        <th class="p-2">System Impact</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="event-log-body" class="divide-y divide-slate-800/60 text-slate-300">
+                                    <tr>
+                                        <td colspan="5" class="p-4 text-center text-slate-500 font-sans">Simulation ready. Press "Start Run" to initiate RAM simulation.</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                </div>
+
+                <!-- TAB 2: MONTE CARLO VIEW -->
+                <div id="view-montecarlo" class="space-y-6 hidden">
+                    
+                    <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4">
+                        <div class="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-4">
+                            <div>
+                                <h3 class="text-base font-bold text-slate-100 flex items-center gap-2">
+                                    <i data-lucide="sparkles" class="w-5 h-5 text-sky-400"></i>
+                                    Monte Carlo Statistical RAM Analysis
+                                </h3>
+                                <p class="text-xs text-slate-400">Runs hundreds of multi-year operational life cycles to compute statistically rigorous RAM distributions.</p>
+                            </div>
+                            <div class="flex items-center space-x-3">
+                                <select id="mc-runs-select" class="bg-slate-800 border border-slate-700 text-slate-200 text-xs rounded-lg px-3 py-2 font-mono">
+                                    <option value="100">100 Iterations</option>
+                                    <option value="250" selected>250 Iterations</option>
+                                    <option value="500">500 Iterations</option>
+                                </select>
+                                <button onclick="runMonteCarloBatch()" id="btn-mc-run" class="px-5 py-2 bg-sky-600 hover:bg-sky-500 text-white font-semibold rounded-lg text-sm flex items-center gap-2 transition-all shadow-lg shadow-sky-900/40">
+                                    <i data-lucide="play" class="w-4 h-4 fill-current"></i> Execute Simulation
+                                </button>
+                                <button onclick="exportMonteCarloCSV()" id="btn-mc-export" class="hidden px-3 py-2 bg-slate-800 hover:bg-slate-700 text-sky-400 border border-slate-700 rounded-lg text-xs font-mono flex items-center gap-1">
+                                    <i data-lucide="download" class="w-3.5 h-3.5"></i> Export CSV
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Progress indicator -->
+                        <div id="mc-progress-box" class="hidden space-y-2">
+                            <div class="flex justify-between text-xs text-slate-400">
+                                <span>Running Stochastic Life Cycles...</span>
+                                <span id="mc-progress-text" class="font-mono text-sky-400">0%</span>
+                            </div>
+                            <div class="w-full bg-slate-800 h-2 rounded-full overflow-hidden">
+                                <div id="mc-progress-bar" class="bg-sky-500 h-full w-0 transition-all duration-100"></div>
+                            </div>
+                        </div>
+
+                        <!-- Monte Carlo Summary KPI Grid -->
+                        <div id="mc-kpi-grid" class="grid grid-cols-2 md:grid-cols-4 gap-4 pt-2 opacity-50">
+                            <div class="bg-slate-950 p-4 rounded-xl border border-slate-800">
+                                <span class="text-xs text-slate-400">Mean Availability ($A_{mean}$)</span>
+                                <div id="mc-avail-mean" class="text-xl font-bold font-mono text-sky-400 mt-1">-- %</div>
+                                <span class="text-[11px] text-slate-500">Expected System Uptime</span>
+                            </div>
+
+                            <div class="bg-slate-950 p-4 rounded-xl border border-slate-800">
+                                <span class="text-xs text-slate-400">P90 Availability (Guaranteed)</span>
+                                <div id="mc-avail-p90" class="text-xl font-bold font-mono text-emerald-400 mt-1">-- %</div>
+                                <span class="text-[11px] text-slate-500">90% Confidence Bound</span>
+                            </div>
+
+                            <div class="bg-slate-950 p-4 rounded-xl border border-slate-800">
+                                <span class="text-xs text-slate-400">MTBSF (Mean Time Between Outage)</span>
+                                <div id="mc-mtbsf" class="text-xl font-bold font-mono text-amber-400 mt-1">-- hrs</div>
+                                <span class="text-[11px] text-slate-500">System Level Reliability</span>
+                            </div>
+
+                            <div class="bg-slate-950 p-4 rounded-xl border border-slate-800">
+                                <span class="text-xs text-slate-400">Expected Unplanned Losses</span>
+                                <div id="mc-cost-mean" class="text-xl font-bold font-mono text-rose-400 mt-1">$ --</div>
+                                <span class="text-[11px] text-slate-500">Average Total Loss</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Monte Carlo Visualizations -->
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <!-- Distribution Histogram -->
+                        <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-3">
+                            <h4 class="text-sm font-semibold text-slate-300 flex items-center gap-2">
+                                <i data-lucide="bar-chart-3" class="w-4 h-4 text-sky-400"></i>
+                                System Availability Probability Density (PDF)
+                            </h4>
+                            <div class="h-64">
+                                <canvas id="chart-mc-dist"></canvas>
+                            </div>
+                        </div>
+
+                        <!-- Downtime Breakdown Pareto -->
+                        <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-3">
+                            <h4 class="text-sm font-semibold text-slate-300 flex items-center gap-2">
+                                <i data-lucide="pie-chart" class="w-4 h-4 text-amber-400"></i>
+                                Cause of Outages Breakdown
+                            </h4>
+                            <div class="h-64">
+                                <canvas id="chart-outage-breakdown"></canvas>
+                            </div>
+                        </div>
+                    </div>
+
+                </div>
+
+            </div>
+
+        </div>
+
+    </main>
+
+    <!-- Pump Diagnostic Modal -->
+    <div id="pump-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center hidden">
+        <div class="bg-slate-900 border border-slate-800 rounded-xl max-w-md w-full p-6 space-y-5 shadow-2xl relative">
+            <button onclick="closePumpModal()" class="absolute top-4 right-4 text-slate-400 hover:text-white">
+                <i data-lucide="x" class="w-5 h-5"></i>
+            </button>
+            
+            <div class="flex items-center space-x-3">
+                <div class="p-2 bg-sky-500/10 border border-sky-500/30 rounded-lg text-sky-400">
+                    <i data-lucide="gauge" class="w-6 h-6"></i>
+                </div>
+                <div>
+                    <h3 id="modal-pump-title" class="font-bold text-slate-100 text-base">Pump 1 Health Diagnostic</h3>
+                    <p id="modal-pump-state" class="text-xs text-emerald-400 font-semibold font-mono">DUTY_RUNNING</p>
+                </div>
+            </div>
+
+            <div class="space-y-3 text-xs">
+                <div class="bg-slate-950 p-3 rounded-lg border border-slate-800 space-y-2">
+                    <div class="flex justify-between">
+                        <span class="text-slate-400">Operational Hours:</span>
+                        <span id="modal-op-hrs" class="font-mono text-slate-200">1,240 hrs</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="text-slate-400">Sampled TTF (Wear Threshold):</span>
+                        <span id="modal-ttf-hrs" class="font-mono text-sky-400">4,850 hrs</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="text-slate-400">Next Scheduled PM:</span>
+                        <span id="modal-pm-time" class="font-mono text-emerald-400">In 1,760 hrs</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="text-slate-400">Total Failures Experienced:</span>
+                        <span id="modal-failures-count" class="font-mono text-rose-400">0</span>
+                    </div>
+                </div>
+
+                <div class="space-y-1">
+                    <div class="flex justify-between text-slate-400">
+                        <span>Calculated Aging Wear Index:</span>
+                        <span id="modal-wear-pct" class="font-mono text-sky-400">25.5%</span>
+                    </div>
+                    <div class="w-full bg-slate-800 h-2 rounded-full overflow-hidden">
+                        <div id="modal-wear-bar" class="bg-sky-500 h-full w-1/4"></div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="pt-2 flex justify-end">
+                <button onclick="closePumpModal()" class="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs rounded-lg font-medium">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Footer -->
+    <footer class="bg-slate-900 border-t border-slate-800 py-4 mt-auto">
+        <div class="max-w-7xl mx-auto px-4 text-center text-xs text-slate-500">
+            RAM Reliability, Availability & Maintainability Engineering Simulator &bull; 3 Parallel Pump Configuration &bull; Accelerated Monte Carlo Discrete-Event Engine
+        </div>
+    </footer>
+
+    <script>
+        // State Constants
+        const STATE = {
+            DUTY_RUNNING: 'DUTY_RUNNING',
+            STANDBY: 'STANDBY',
+            FAILED_WAITING_REPAIR: 'FAILED_WAITING_REPAIR',
+            UNDER_REPAIR: 'UNDER_REPAIR',
+            UNDER_PM: 'UNDER_PM'
+        };
+
+        // System Configuration
+        let config = {
+            redundancyMode: '3x50', // 3x50, 3x33, 3x100
+            distMode: 'weibull',    // weibull, exponential
+            mtbf: 5000,
+            beta: 1.8,
+            mttr: 24,
+            crews: 1,
+            pmInterval: 3000,
+            pmDuration: 12,
+            horizonYears: 3,
+            downtimeCostPerHour: 2500
+        };
+
+        // Runtime Simulation State
+        let simState = {
+            currentTime: 0, // in hours
+            totalHours: 3 * 365 * 24,
+            isRunning: false,
+            speed: 1,
+            animFrame: null,
+            pumps: [],
+            repairQueue: [],
+            availableCrews: 1,
+            systemOutageHours: 0,
+            systemCapacityLossHours: 0,
+            totalProductionLostCost: 0,
+            systemOutageEvents: 0,
+            eventsLog: [],
+            historyTimeline: [], // Last N hours state history
+            stats: {
+                totalTargetCapacityHours: 0,
+                totalActualCapacityHours: 0
+            }
+        };
+
+        let lastMonteCarloResults = null;
+
+        // Chart instances
+        let mcDistChart = null;
+        let mcParetoChart = null;
+
+
+        // Random Number Generators for Distributions
+        function getUniform() {
+            let u = Math.random();
+            while (u === 0) u = Math.random(); // avoid 0
+            return u;
+        }
+
+        // Weibull Time To Failure generator
+        function gammaApprox(z) {
+            const g = 7;
+            const p = [
+                0.99999999999980993, 676.5203681218851, -1259.139216722289,
+                771.32342877765313, -176.61502916214059, 12.507343278686905,
+                -0.13857109526572012, 9.9843695780195716e-6, 1.5056327351493116e-7
+            ];
+            if (z < 0.5) return Math.PI / (Math.sin(Math.PI * z) * gammaApprox(1 - z));
+            z -= 1;
+            let x = p[0];
+            for (let i = 1; i < g + 2; i++) x += p[i] / (z + i);
+            let t = z + g + 0.5;
+            return Math.sqrt(2 * Math.PI) * Math.pow(t, z + 0.5) * Math.exp(-t) * x;
+        }
+
+        function sampleTimeToFailure(mtbf, beta, distMode) {
+            const u = getUniform();
+            if (distMode === 'exponential' || beta === 1.0) {
+                return -mtbf * Math.log(u);
+            } else {
+                const gammaVal = gammaApprox(1 + 1 / beta);
+                const eta = mtbf / gammaVal;
+                return eta * Math.pow(-Math.log(u), 1 / beta);
+            }
+        }
+
+        function sampleTimeToRepair(mttr) {
+            const u = getUniform();
+            return -mttr * Math.log(u);
+        }
+
+        function initPumps() {
+            simState.pumps = [0, 1, 2].map(id => ({
+                id: id,
+                name: `Pump ${id + 1}`,
+                state: STATE.STANDBY,
+                capacityPct: getPumpCapacityPct(id),
+                operatingHours: 0,
+                ttf: sampleTimeToFailure(config.mtbf, config.beta, config.distMode),
+                timeInState: 0,
+                nextPmTime: config.pmInterval,
+                currentRepairTimeRemaining: 0,
+                currentPmTimeRemaining: 0,
+                totalFailures: 0,
+                totalRepairHours: 0,
+                totalPmHours: 0
+            }));
+
+            assignDutyStandby();
+        }
+
+        function getPumpCapacityPct(pumpId) {
+            if (config.redundancyMode === '3x50') return 50;
+            if (config.redundancyMode === '3x33') return 33.333;
+            if (config.redundancyMode === '3x100') return 100;
+            return 50;
+        }
+
+        function getRequiredDutyCount() {
+            if (config.redundancyMode === '3x50') return 2; 
+            if (config.redundancyMode === '3x33') return 3; 
+            if (config.redundancyMode === '3x100') return 1; 
+            return 2;
+        }
+
+        function assignDutyStandby() {
+            const requiredDuty = getRequiredDutyCount();
+            let currentDuty = 0;
+
+            simState.pumps.forEach(pump => {
+                if (pump.state === STATE.DUTY_RUNNING || pump.state === STATE.STANDBY) {
+                    if (currentDuty < requiredDuty) {
+                        pump.state = STATE.DUTY_RUNNING;
+                        currentDuty++;
+                    } else {
+                        pump.state = STATE.STANDBY;
+                    }
+                }
+            });
+        }
+
+        function applyPreset(presetName) {
+            if (presetName === 'baseline') {
+                document.getElementById('redundancy-mode').value = '3x50';
+                document.getElementById('dist-mode').value = 'weibull';
+                document.getElementById('mtbf-input').value = 5000;
+                document.getElementById('beta-input').value = 1.8;
+                document.getElementById('mttr-input').value = 24;
+                document.getElementById('crew-input').value = 1;
+                document.getElementById('pm-input').value = 3000;
+                document.getElementById('pm-dur-input').value = 12;
+            } else if (presetName === 'no_redundancy') {
+                document.getElementById('redundancy-mode').value = '3x33';
+                document.getElementById('dist-mode').value = 'weibull';
+                document.getElementById('mtbf-input').value = 4000;
+                document.getElementById('beta-input').value = 2.0;
+                document.getElementById('mttr-input').value = 36;
+                document.getElementById('crew-input').value = 1;
+                document.getElementById('pm-input').value = 2500;
+                document.getElementById('pm-dur-input').value = 16;
+            } else if (presetName === 'high_redundancy') {
+                document.getElementById('redundancy-mode').value = '3x100';
+                document.getElementById('dist-mode').value = 'weibull';
+                document.getElementById('mtbf-input').value = 6000;
+                document.getElementById('beta-input').value = 1.5;
+                document.getElementById('mttr-input').value = 18;
+                document.getElementById('crew-input').value = 2;
+                document.getElementById('pm-input').value = 4000;
+                document.getElementById('pm-dur-input').value = 12;
+            } else if (presetName === 'maintenance_bottleneck') {
+                document.getElementById('redundancy-mode').value = '3x50';
+                document.getElementById('dist-mode').value = 'weibull';
+                document.getElementById('mtbf-input').value = 2500;
+                document.getElementById('beta-input').value = 2.2;
+                document.getElementById('mttr-input').value = 72;
+                document.getElementById('crew-input').value = 1;
+                document.getElementById('pm-input').value = 5000;
+                document.getElementById('pm-dur-input').value = 24;
+            }
+            updateParametersFromUI();
+            resetSimulation();
+        }
+
+        function updateParametersFromUI() {
+            config.redundancyMode = document.getElementById('redundancy-mode').value;
+            config.distMode = document.getElementById('dist-mode').value;
+            config.mtbf = parseFloat(document.getElementById('mtbf-input').value);
+            config.beta = parseFloat(document.getElementById('beta-input').value);
+            config.mttr = parseFloat(document.getElementById('mttr-input').value);
+            config.crews = parseInt(document.getElementById('crew-input').value);
+            config.pmInterval = parseFloat(document.getElementById('pm-input').value);
+            config.pmDuration = parseFloat(document.getElementById('pm-dur-input').value);
+            config.horizonYears = parseFloat(document.getElementById('horizon-years').value);
+            config.downtimeCostPerHour = parseFloat(document.getElementById('downtime-cost').value);
+
+            // Update UI Labels
+            document.getElementById('mtbf-val').innerText = `${config.mtbf.toLocaleString()} hrs`;
+            document.getElementById('beta-val').innerText = `${config.beta} ${config.beta > 1 ? '(Wear-out)' : (config.beta === 1 ? '(Constant)' : '(Early Failure)')}`;
+            document.getElementById('mttr-val').innerText = `${config.mttr} hrs`;
+            document.getElementById('crew-val').innerText = `${config.crews} Crew${config.crews > 1 ? 's' : ''}`;
+            document.getElementById('pm-val').innerText = `${config.pmInterval.toLocaleString()} hrs`;
+            document.getElementById('pm-dur-val').innerText = `${config.pmDuration} hrs`;
+            document.getElementById('dist-type-label').innerText = config.distMode === 'weibull' ? 'Weibull' : 'Exponential';
+
+            const weibullBox = document.getElementById('weibull-shape-container');
+            if (config.distMode === 'exponential') {
+                weibullBox.style.opacity = '0.4';
+            } else {
+                weibullBox.style.opacity = '1';
+            }
+
+            const desc = document.getElementById('redundancy-desc');
+            if (config.redundancyMode === '3x50') desc.innerText = 'Requires 2 pumps running for 100% capacity output (1 Standby).';
+            if (config.redundancyMode === '3x33') desc.innerText = 'Requires all 3 pumps running for 100% capacity output (0 Standby).';
+            if (config.redundancyMode === '3x100') desc.innerText = 'Requires 1 pump running for 100% capacity output (2 Standby).';
+
+            simState.totalHours = config.horizonYears * 365 * 24;
+            
+            simState.pumps.forEach(p => p.capacityPct = getPumpCapacityPct(p.id));
+            assignDutyStandby();
+            updateUI();
+        }
+
+        function resetDefaults() {
+            applyPreset('baseline');
+        }
+
+        function resetSimulation() {
+            if (simState.animFrame) cancelAnimationFrame(simState.animFrame);
+            simState.isRunning = false;
+            simState.currentTime = 0;
+            simState.repairQueue = [];
+            simState.availableCrews = config.crews;
+            simState.systemOutageHours = 0;
+            simState.systemCapacityLossHours = 0;
+            simState.totalProductionLostCost = 0;
+            simState.systemOutageEvents = 0;
+            simState.eventsLog = [];
+            simState.historyTimeline = [];
+            simState.stats.totalTargetCapacityHours = 0;
+            simState.stats.totalActualCapacityHours = 0;
+
+            const playBtn = document.getElementById('btn-play');
+            playBtn.innerHTML = `<i data-lucide="play" class="w-4 h-4 fill-current"></i><span>Start Run</span>`;
+            playBtn.className = playBtn.className.replace('bg-amber-600', 'bg-emerald-600').replace('hover:bg-amber-500', 'hover:bg-emerald-500');
+
+            initPumps();
+            addLogEvent('SIM_START', 'System', 'Simulation initialized and ready.', 'Normal');
+            updateUI();
+            lucide.createIcons();
+        }
+
+        function logEvent(type, asset, details, impact) {
+            simState.eventsLog.unshift({
+                time: Math.floor(simState.currentTime),
+                type: type,
+                asset: asset,
+                details: details,
+                impact: impact
+            });
+            if (simState.eventsLog.length > 100) simState.eventsLog.pop();
+        }
+
+        function addLogEvent(type, asset, details, impact) {
+            logEvent(type, asset, details, impact);
+        }
+
+        function stepSimulation(dtHours = 1) {
+            if (simState.currentTime >= simState.totalHours) {
+                simState.isRunning = false;
+                return;
+            }
+
+            const step = Math.min(dtHours, simState.totalHours - simState.currentTime);
+            simState.currentTime += step;
+
+            // 1. Process active repairs and crew assignments
+            simState.pumps.forEach(pump => {
+                if (pump.state === STATE.UNDER_REPAIR) {
+                    pump.currentRepairTimeRemaining -= step;
+                    if (pump.currentRepairTimeRemaining <= 0) {
+                        pump.state = STATE.STANDBY;
+                        simState.availableCrews++;
+                        pump.operatingHours = 0;
+                        pump.ttf = sampleTimeToFailure(config.mtbf, config.beta, config.distMode);
+                        pump.nextPmTime = simState.currentTime + config.pmInterval;
+                        addLogEvent('REPAIR_DONE', pump.name, `Repair finished. Component restored.`, 'Capacity Restored');
+                    }
+                } else if (pump.state === STATE.UNDER_PM) {
+                    pump.currentPmTimeRemaining -= step;
+                    if (pump.currentPmTimeRemaining <= 0) {
+                        pump.state = STATE.STANDBY;
+                        pump.nextPmTime = simState.currentTime + config.pmInterval;
+                        addLogEvent('PM_DONE', pump.name, `Preventive maintenance completed.`, 'Restored to Standby');
+                    }
+                }
+            });
+
+            // 2. Check repair queue
+            if (simState.availableCrews > 0 && simState.repairQueue.length > 0) {
+                const nextPumpId = simState.repairQueue.shift();
+                const pump = simState.pumps[nextPumpId];
+                if (pump.state === STATE.FAILED_WAITING_REPAIR) {
+                    pump.state = STATE.UNDER_REPAIR;
+                    simState.availableCrews--;
+                    pump.currentRepairTimeRemaining = sampleTimeToRepair(config.mttr);
+                    addLogEvent('REPAIR_START', pump.name, `Repair crew dispatched. Estimated repair: ${Math.round(pump.currentRepairTimeRemaining)}h.`, 'Under Repair');
+                }
+            }
+
+            // 3. Ensure required Duty pumps are active
+            assignDutyStandby();
+
+            // 4. Update operating hours & failure/PM checks
+            simState.pumps.forEach(pump => {
+                if (pump.state === STATE.DUTY_RUNNING) {
+                    pump.operatingHours += step;
+
+                    if (pump.operatingHours >= pump.ttf) {
+                        pump.state = STATE.FAILED_WAITING_REPAIR;
+                        pump.totalFailures++;
+                        simState.repairQueue.push(pump.id);
+                        addLogEvent('FAILURE', pump.name, `Unplanned failure after ${Math.round(pump.operatingHours)} hrs of runtime.`, 'Loss of Redundancy');
+
+                        if (simState.availableCrews > 0) {
+                            simState.repairQueue.pop();
+                            pump.state = STATE.UNDER_REPAIR;
+                            simState.availableCrews--;
+                            pump.currentRepairTimeRemaining = sampleTimeToRepair(config.mttr);
+                            addLogEvent('REPAIR_START', pump.name, `Crew assigned immediately.`, 'Repair In Progress');
+                        }
+                    } 
+                    else if (simState.currentTime >= pump.nextPmTime) {
+                        pump.state = STATE.UNDER_PM;
+                        pump.currentPmTimeRemaining = config.pmDuration;
+                        addLogEvent('PM_START', pump.name, `Scheduled PM started (${config.pmDuration}h duration).`, 'Off-line for PM');
+                    }
+                }
+            });
+
+            assignDutyStandby();
+
+            // 5. Evaluate Capacity
+            let currentSystemCapacityPct = 0;
+            simState.pumps.forEach(pump => {
+                if (pump.state === STATE.DUTY_RUNNING) {
+                    currentSystemCapacityPct += pump.capacityPct;
+                }
+            });
+
+            const targetCapacityPct = 100;
+            simState.stats.totalTargetCapacityHours += targetCapacityPct * step;
+            simState.stats.totalActualCapacityHours += Math.min(100, currentSystemCapacityPct) * step;
+
+            if (currentSystemCapacityPct < 100) {
+                const deficitPct = (100 - currentSystemCapacityPct) / 100;
+                simState.systemCapacityLossHours += deficitPct * step;
+                simState.totalProductionLostCost += deficitPct * step * config.downtimeCostPerHour;
+
+                if (currentSystemCapacityPct === 0) {
+                    simState.systemOutageHours += step;
+                }
+            }
+
+            simState.historyTimeline.push({
+                time: simState.currentTime,
+                p1: simState.pumps[0].state,
+                p2: simState.pumps[1].state,
+                p3: simState.pumps[2].state,
+                capacity: currentSystemCapacityPct
+            });
+            if (simState.historyTimeline.length > 2880) {
+                simState.historyTimeline.shift();
+            }
+        }
+
+        function setSpeed(spd) {
+            simState.speed = spd;
+            [1, 10, 50, 200].forEach(s => {
+                const btn = document.getElementById(`spd-${s}`);
+                if (s === spd) {
+                    btn.className = "px-2 py-1 rounded bg-sky-600 text-white font-bold";
+                } else {
+                    btn.className = "px-2 py-1 rounded text-slate-400 hover:text-white";
+                }
+            });
+        }
+
+        function togglePlay() {
+            simState.isRunning = !simState.isRunning;
+            const playBtn = document.getElementById('btn-play');
+
+            if (simState.isRunning) {
+                playBtn.innerHTML = `<i data-lucide="pause" class="w-4 h-4 fill-current"></i><span>Pause Run</span>`;
+                playBtn.className = playBtn.className.replace('bg-emerald-600', 'bg-amber-600').replace('hover:bg-emerald-500', 'hover:bg-amber-500');
+                runLoop();
+            } else {
+                playBtn.innerHTML = `<i data-lucide="play" class="w-4 h-4 fill-current"></i><span>Resume</span>`;
+                playBtn.className = playBtn.className.replace('bg-amber-600', 'bg-emerald-600').replace('hover:bg-amber-500', 'hover:bg-emerald-500');
+            }
+            lucide.createIcons();
+        }
+
+        function runLoop() {
+            if (!simState.isRunning) return;
+
+            stepSimulation(simState.speed);
+            updateUI();
+
+            if (simState.currentTime < simState.totalHours) {
+                simState.animFrame = requestAnimationFrame(runLoop);
+            } else {
+                simState.isRunning = false;
+                togglePlay();
+            }
+        }
+
+        function updateUI() {
+            const days = Math.floor(simState.currentTime / 24);
+            const hours = Math.floor(simState.currentTime % 24);
+            const totalDays = Math.floor(simState.totalHours / 24);
+            document.getElementById('clock-display').innerText = `${days}d ${hours}h / ${totalDays}d`;
+
+            simState.pumps.forEach((pump, idx) => {
+                const circle = document.getElementById(`p${idx + 1}-circle`);
+                const impeller = document.getElementById(`p${idx + 1}-impeller`);
+                const statusTxt = document.getElementById(`p${idx + 1}-status-text`);
+                const wearBar = document.getElementById(`p${idx + 1}-wear-bar`);
+
+                const wearPct = Math.min(100, (pump.operatingHours / pump.ttf) * 100);
+                wearBar.style.width = `${wearPct}%`;
+
+                if (pump.state === STATE.DUTY_RUNNING) {
+                    circle.setAttribute('stroke', '#10b981');
+                    impeller.setAttribute('fill', '#10b981');
+                    wearBar.setAttribute('fill', '#10b981');
+                    statusTxt.innerText = `DUTY (RUNNING - ${Math.round(pump.capacityPct)}%)`;
+                    statusTxt.setAttribute('fill', '#10b981');
+                } else if (pump.state === STATE.STANDBY) {
+                    circle.setAttribute('stroke', '#38bdf8');
+                    impeller.setAttribute('fill', '#38bdf8');
+                    wearBar.setAttribute('fill', '#38bdf8');
+                    statusTxt.innerText = 'STANDBY (READY)';
+                    statusTxt.setAttribute('fill', '#38bdf8');
+                } else if (pump.state === STATE.UNDER_PM) {
+                    circle.setAttribute('stroke', '#f59e0b');
+                    impeller.setAttribute('fill', '#f59e0b');
+                    wearBar.setAttribute('fill', '#f59e0b');
+                    statusTxt.innerText = `PREVENTIVE MAINT (${Math.round(pump.currentPmTimeRemaining)}h remaining)`;
+                    statusTxt.setAttribute('fill', '#f59e0b');
+                } else if (pump.state === STATE.UNDER_REPAIR) {
+                    circle.setAttribute('stroke', '#f43f5e');
+                    impeller.setAttribute('fill', '#f43f5e');
+                    wearBar.setAttribute('fill', '#f43f5e');
+                    statusTxt.innerText = `REPAIR IN PROGRESS (${Math.round(pump.currentRepairTimeRemaining)}h remaining)`;
+                    statusTxt.setAttribute('fill', '#f43f5e');
+                } else if (pump.state === STATE.FAILED_WAITING_REPAIR) {
+                    circle.setAttribute('stroke', '#e11d48');
+                    impeller.setAttribute('fill', '#e11d48');
+                    wearBar.setAttribute('fill', '#e11d48');
+                    statusTxt.innerText = 'FAILED (WAITING FOR CREW)';
+                    statusTxt.setAttribute('fill', '#e11d48');
+                }
+            });
+
+            const availPct = simState.stats.totalTargetCapacityHours > 0 
+                ? (simState.stats.totalActualCapacityHours / simState.stats.totalTargetCapacityHours) * 100 
+                : 100;
+            
+            document.getElementById('kpi-availability').innerText = `${availPct.toFixed(2)}%`;
+            
+            let currentCap = 0;
+            let runningCount = 0;
+            simState.pumps.forEach(p => {
+                if (p.state === STATE.DUTY_RUNNING) {
+                    currentCap += p.capacityPct;
+                    runningCount++;
+                }
+            });
+
+            document.getElementById('kpi-capacity').innerText = `${Math.min(100, Math.round(currentCap))}%`;
+            document.getElementById('kpi-capacity-sub').innerText = `${runningCount} Active Pumps`;
+            
+            const totalFailuresCount = simState.pumps.reduce((acc, p) => acc + p.totalFailures, 0);
+            document.getElementById('kpi-failures').innerText = totalFailuresCount;
+            document.getElementById('kpi-cost').innerText = `$${Math.round(simState.totalProductionLostCost).toLocaleString()}`;
+
+            renderEventLog();
+            renderTimelineGantt();
+        }
+
+        function renderEventLog() {
+            const tbody = document.getElementById('event-log-body');
+            document.getElementById('log-count').innerText = `${simState.eventsLog.length} events logged`;
+
+            if (simState.eventsLog.length === 0) return;
+
+            tbody.innerHTML = simState.eventsLog.map(evt => {
+                let badgeColor = "bg-slate-800 text-slate-300";
+                if (evt.type === 'FAILURE') badgeColor = "bg-rose-500/20 text-rose-400 border border-rose-500/30";
+                if (evt.type === 'REPAIR_START') badgeColor = "bg-amber-500/20 text-amber-400 border border-amber-500/30";
+                if (evt.type === 'REPAIR_DONE') badgeColor = "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30";
+                if (evt.type === 'PM_START') badgeColor = "bg-sky-500/20 text-sky-400 border border-sky-500/30";
+
+                const day = Math.floor(evt.time / 24);
+                const hr = evt.time % 24;
+
+                return `
+                    <tr class="hover:bg-slate-800/40">
+                        <td class="p-2 text-slate-400 font-mono">Day ${day}, ${hr}h</td>
+                        <td class="p-2 font-semibold text-slate-200">${evt.asset}</td>
+                        <td class="p-2"><span class="px-2 py-0.5 rounded text-[10px] font-semibold ${badgeColor}">${evt.type}</span></td>
+                        <td class="p-2 text-slate-300">${evt.details}</td>
+                        <td class="p-2 text-slate-400">${evt.impact}</td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        function renderTimelineGantt() {
+            const canvas = document.getElementById('timeline-canvas');
+            if (!canvas) return;
+            const ctx = canvas.getContext('2d');
+
+            const rect = canvas.getBoundingClientRect();
+            canvas.width = rect.width;
+            canvas.height = rect.height;
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            const history = simState.historyTimeline;
+            if (history.length < 2) return;
+
+            const rowHeight = (canvas.height - 10) / 3;
+            const stepWidth = canvas.width / history.length;
+
+            const getStateColor = (state) => {
+                if (state === STATE.DUTY_RUNNING) return '#10b981';
+                if (state === STATE.STANDBY) return '#38bdf8';
+                if (state === STATE.UNDER_PM) return '#f59e0b';
+                if (state === STATE.UNDER_REPAIR || state === STATE.FAILED_WAITING_REPAIR) return '#f43f5e';
+                return '#334155';
+            };
+
+            ['p1', 'p2', 'p3'].forEach((pKey, pIdx) => {
+                const y = pIdx * rowHeight + 5;
+                
+                ctx.fillStyle = '#0f172a';
+                ctx.fillRect(0, y, canvas.width, rowHeight - 2);
+
+                for (let i = 0; i < history.length; i++) {
+                    const x = i * stepWidth;
+                    ctx.fillStyle = getStateColor(history[i][pKey]);
+                    ctx.fillRect(x, y + 2, Math.max(1, stepWidth), rowHeight - 6);
+                }
+
+                ctx.strokeStyle = '#1e293b';
+                ctx.strokeRect(0, y, canvas.width, rowHeight - 2);
+            });
+        }
+
+        function openPumpDiagnosticModal(pumpIdx) {
+            const pump = simState.pumps[pumpIdx];
+            if (!pump) return;
+
+            document.getElementById('modal-pump-title').innerText = `${pump.name} Health Diagnostics`;
+            document.getElementById('modal-pump-state').innerText = pump.state;
+            document.getElementById('modal-op-hrs').innerText = `${Math.round(pump.operatingHours).toLocaleString()} hrs`;
+            document.getElementById('modal-ttf-hrs').innerText = `${Math.round(pump.ttf).toLocaleString()} hrs`;
+            
+            const pmTimeRem = Math.max(0, Math.round(pump.nextPmTime - simState.currentTime));
+            document.getElementById('modal-pm-time').innerText = `In ${pmTimeRem.toLocaleString()} hrs`;
+            document.getElementById('modal-failures-count').innerText = pump.totalFailures;
+
+            const wearPct = Math.min(100, Math.round((pump.operatingHours / pump.ttf) * 100));
+            document.getElementById('modal-wear-pct').innerText = `${wearPct}%`;
+            document.getElementById('modal-wear-bar').style.width = `${wearPct}%`;
+
+            document.getElementById('pump-modal').classList.remove('hidden');
+        }
+
+        function closePumpModal() {
+            document.getElementById('pump-modal').classList.add('hidden');
+        }
+
+        function exportLogsCSV() {
+            if (simState.eventsLog.length === 0) {
+                alert("No event logs available to export yet.");
+                return;
+            }
+            let csvContent = "data:text/csv;charset=utf-8,Time (Hours),Asset,Event Type,Details,Impact\n";
+            simState.eventsLog.forEach(row => {
+                csvContent += `"${row.time}","${row.asset}","${row.type}","${row.details}","${row.impact}"\n`;
+            });
+            const encodedUri = encodeURI(csvContent);
+            const link = document.createElement("a");
+            link.setAttribute("href", encodedUri);
+            link.setAttribute("download", `RAM_Simulation_Events_${Date.now()}.csv`);
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        }
+
+        function exportMonteCarloCSV() {
+            if (!lastMonteCarloResults || lastMonteCarloResults.length === 0) {
+                alert("Run Monte Carlo Analysis first before exporting.");
+                return;
+            }
+            let csvContent = "data:text/csv;charset=utf-8,Iteration,Availability (%),Lost Downtime Cost ($),Failures Count,PM Count,System Outage Hours\n";
+            lastMonteCarloResults.forEach((r, idx) => {
+                csvContent += `${idx + 1},${r.availabilityPct.toFixed(3)},${Math.round(r.lostCost)},${r.failureCount},${r.pmCount},${r.systemOutages}\n`;
+            });
+            const encodedUri = encodeURI(csvContent);
+            const link = document.createElement("a");
+            link.setAttribute("href", encodedUri);
+            link.setAttribute("download", `MonteCarlo_Batch_Results_${Date.now()}.csv`);
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        }
+
+        function runMonteCarloBatch() {
+            const runs = parseInt(document.getElementById('mc-runs-select').value);
+            const progressBox = document.getElementById('mc-progress-box');
+            const progressBar = document.getElementById('mc-progress-bar');
+            const progressText = document.getElementById('mc-progress-text');
+            const kpiGrid = document.getElementById('mc-kpi-grid');
+
+            progressBox.classList.remove('hidden');
+            kpiGrid.style.opacity = '0.4';
+
+            let currentRun = 0;
+            const results = [];
+            const outageReasons = { 'Unplanned Failures': 0, 'PM Downtime': 0, 'Crew Bottleneck Waiting': 0 };
+
+            const totalHours = config.horizonYears * 365 * 24;
+
+            function processChunk() {
+                const chunkSize = 25;
+                const end = Math.min(runs, currentRun + chunkSize);
+
+                for (; currentRun < end; currentRun++) {
+                    const res = runSingleMonteCarloSim(totalHours);
+                    results.push(res);
+
+                    outageReasons['Unplanned Failures'] += res.failureCount;
+                    outageReasons['PM Downtime'] += res.pmCount;
+                    outageReasons['Crew Bottleneck Waiting'] += res.waitCrewHours;
+                }
+
+                const pct = Math.round((currentRun / runs) * 100);
+                progressBar.style.width = `${pct}%`;
+                progressText.innerText = `${pct}% (${currentRun}/${runs})`;
+
+                if (currentRun < runs) {
+                    setTimeout(processChunk, 10);
+                } else {
+                    lastMonteCarloResults = results;
+                    finishMonteCarloAnalysis(results, outageReasons);
+                }
+            }
+
+            processChunk();
+        }
+
+        function runSingleMonteCarloSim(horizonHours) {
+            let currentTime = 0;
+            let availableCrews = config.crews;
+            let repairQueue = [];
+
+            const pumps = [0, 1, 2].map(id => ({
+                id: id,
+                operatingHours: 0,
+                ttf: sampleTimeToFailure(config.mtbf, config.beta, config.distMode),
+                state: STATE.STANDBY,
+                nextPmTime: config.pmInterval,
+                repairTimeLeft: 0,
+                pmTimeLeft: 0,
+                failures: 0,
+                pms: 0
+            }));
+
+            let targetCapHours = 0;
+            let actualCapHours = 0;
+            let failureCount = 0;
+            let pmCount = 0;
+            let waitCrewHours = 0;
+            let systemOutages = 0;
+
+            const requiredDuty = getRequiredDutyCount();
+            const pumpCap = getPumpCapacityPct(0);
+
+            let activeDuty = 0;
+            pumps.forEach(p => {
+                if (activeDuty < requiredDuty) { p.state = STATE.DUTY_RUNNING; activeDuty++; }
+                else { p.state = STATE.STANDBY; }
+            });
+
+            const dt = 4;
+
+            while (currentTime < horizonHours) {
+                currentTime += dt;
+
+                pumps.forEach(p => {
+                    if (p.state === STATE.UNDER_REPAIR) {
+                        p.repairTimeLeft -= dt;
+                        if (p.repairTimeLeft <= 0) {
+                            p.state = STATE.STANDBY;
+                            availableCrews++;
+                            p.operatingHours = 0;
+                            p.ttf = sampleTimeToFailure(config.mtbf, config.beta, config.distMode);
+                            p.nextPmTime = currentTime + config.pmInterval;
+                        }
+                    } else if (p.state === STATE.UNDER_PM) {
+                        p.pmTimeLeft -= dt;
+                        if (p.pmTimeLeft <= 0) {
+                            p.state = STATE.STANDBY;
+                            p.nextPmTime = currentTime + config.pmInterval;
+                        }
+                    } else if (p.state === STATE.FAILED_WAITING_REPAIR) {
+                        waitCrewHours += dt;
+                    }
+                });
+
+                if (availableCrews > 0 && repairQueue.length > 0) {
+                    const pId = repairQueue.shift();
+                    const p = pumps[pId];
+                    if (p.state === STATE.FAILED_WAITING_REPAIR) {
+                        p.state = STATE.UNDER_REPAIR;
+                        availableCrews--;
+                        p.repairTimeLeft = sampleTimeToRepair(config.mttr);
+                    }
+                }
+
+                let currentDutyCount = pumps.filter(p => p.state === STATE.DUTY_RUNNING).length;
+                if (currentDutyCount < requiredDuty) {
+                    pumps.forEach(p => {
+                        if (currentDutyCount < requiredDuty && p.state === STATE.STANDBY) {
+                            p.state = STATE.DUTY_RUNNING;
+                            currentDutyCount++;
+                        }
+                    });
+                }
+
+                pumps.forEach(p => {
+                    if (p.state === STATE.DUTY_RUNNING) {
+                        p.operatingHours += dt;
+                        if (p.operatingHours >= p.ttf) {
+                            p.state = STATE.FAILED_WAITING_REPAIR;
+                            p.failures++;
+                            failureCount++;
+                            repairQueue.push(p.id);
+
+                            if (availableCrews > 0) {
+                                repairQueue.pop();
+                                p.state = STATE.UNDER_REPAIR;
+                                availableCrews--;
+                                p.repairTimeLeft = sampleTimeToRepair(config.mttr);
+                            }
+                        } else if (currentTime >= p.nextPmTime) {
+                            p.state = STATE.UNDER_PM;
+                            p.pms++;
+                            pmCount++;
+                            p.pmTimeLeft = config.pmDuration;
+                        }
+                    }
+                });
+
+                let runCap = 0;
+                pumps.forEach(p => {
+                    if (p.state === STATE.DUTY_RUNNING) runCap += pumpCap;
+                });
+
+                targetCapHours += 100 * dt;
+                actualCapHours += Math.min(100, runCap) * dt;
+
+                if (runCap < 100) systemOutages += dt;
+            }
+
+            const availPct = (actualCapHours / targetCapHours) * 100;
+            const lostCost = ((targetCapHours - actualCapHours) / 100) * config.downtimeCostPerHour;
+
+            return {
+                availabilityPct: availPct,
+                lostCost: lostCost,
+                failureCount: failureCount,
+                pmCount: pmCount,
+                waitCrewHours: waitCrewHours,
+                systemOutages: systemOutages
+            };
+        }
+
+        function finishMonteCarloAnalysis(results, outageReasons) {
+            const progressBox = document.getElementById('mc-progress-box');
+            const kpiGrid = document.getElementById('mc-kpi-grid');
+            const exportBtn = document.getElementById('btn-mc-export');
+
+            progressBox.classList.add('hidden');
+            kpiGrid.style.opacity = '1';
+            exportBtn.classList.remove('hidden');
+
+            results.sort((a, b) => a.availabilityPct - b.availabilityPct);
+
+            const meanAvail = results.reduce((acc, r) => acc + r.availabilityPct, 0) / results.length;
+            const p90Avail = results[Math.floor(results.length * 0.1)].availabilityPct;
+            const meanCost = results.reduce((acc, r) => acc + r.lostCost, 0) / results.length;
+            
+            const totalSimHours = config.horizonYears * 365 * 24;
+            const totalOutages = results.reduce((acc, r) => acc + r.systemOutages, 0);
+            const mtbsf = totalOutages > 0 ? (totalSimHours * results.length) / totalOutages : totalSimHours;
+
+            document.getElementById('mc-avail-mean').innerText = `${meanAvail.toFixed(2)}%`;
+            document.getElementById('mc-avail-p90').innerText = `${p90Avail.toFixed(2)}%`;
+            document.getElementById('mc-cost-mean').innerText = `$${Math.round(meanCost).toLocaleString()}`;
+            document.getElementById('mc-mtbsf').innerText = `${Math.round(mtbsf).toLocaleString()} hrs`;
+
+            renderMonteCarloCharts(results, outageReasons);
+        }
+
+        function renderMonteCarloCharts(results, outageReasons) {
+            const ctxDist = document.getElementById('chart-mc-dist').getContext('2d');
+            
+            const minA = Math.floor(results[0].availabilityPct);
+            const maxA = 100;
+            const binCount = 10;
+            const binSize = (maxA - minA) / binCount || 1;
+
+            const bins = new Array(binCount).fill(0);
+            const labels = [];
+
+            for (let i = 0; i < binCount; i++) {
+                const low = minA + i * binSize;
+                labels.push(`${low.toFixed(1)}%`);
+            }
+
+            results.forEach(r => {
+                let idx = Math.floor((r.availabilityPct - minA) / binSize);
+                if (idx >= binCount) idx = binCount - 1;
+                if (idx < 0) idx = 0;
+                bins[idx]++;
+            });
+
+            if (mcDistChart) mcDistChart.destroy();
+            mcDistChart = new Chart(ctxDist, {
+                type: 'bar',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: 'Frequency (Runs)',
+                        data: bins,
+                        backgroundColor: '#0284c7',
+                        borderRadius: 4
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false }
+                    },
+                    scales: {
+                        x: { ticks: { color: '#94a3b8' }, grid: { color: '#1e293b' } },
+                        y: { ticks: { color: '#94a3b8' }, grid: { color: '#1e293b' } }
+                    }
+                }
+            });
+
+            const ctxPareto = document.getElementById('chart-outage-breakdown').getContext('2d');
+            
+            if (mcParetoChart) mcParetoChart.destroy();
+            mcParetoChart = new Chart(ctxPareto, {
+                type: 'doughnut',
+                data: {
+                    labels: Object.keys(outageReasons),
+                    datasets: [{
+                        data: Object.values(outageReasons),
+                        backgroundColor: ['#f43f5e', '#f59e0b', '#a855f7'],
+                        borderWidth: 0
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { labels: { color: '#cbd5e1', font: { size: 11 } } }
+                    }
+                }
+            });
+        }
+
+        function switchMainTab(tab) {
+            const btnInteractive = document.getElementById('tab-interactive-btn');
+            const btnMonteCarlo = document.getElementById('tab-montecarlo-btn');
+            const viewInteractive = document.getElementById('view-interactive');
+            const viewMonteCarlo = document.getElementById('view-montecarlo');
+
+            if (tab === 'interactive') {
+                viewInteractive.classList.remove('hidden');
+                viewMonteCarlo.classList.add('hidden');
+                btnInteractive.className = "px-3 py-1.5 rounded-md font-medium transition-colors bg-sky-600 text-white shadow-sm flex items-center gap-1.5";
+                btnMonteCarlo.className = "px-3 py-1.5 rounded-md font-medium transition-colors text-slate-400 hover:text-slate-200 flex items-center gap-1.5";
+            } else {
+                viewInteractive.classList.add('hidden');
+                viewMonteCarlo.classList.remove('hidden');
+                btnMonteCarlo.className = "px-3 py-1.5 rounded-md font-medium transition-colors bg-sky-600 text-white shadow-sm flex items-center gap-1.5";
+                btnInteractive.className = "px-3 py-1.5 rounded-md font-medium transition-colors text-slate-400 hover:text-slate-200 flex items-center gap-1.5";
+            }
+        }
+
+        window.onload = function() {
+            lucide.createIcons();
+            updateParametersFromUI();
+            resetSimulation();
+        };
+
+    </script>
+</body>
+</html>
